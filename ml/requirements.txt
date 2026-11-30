@@ -1,0 +1,8 @@
+# Pinned for reproducible conversion (macOS arm64, Python 3.11)
+torch==2.5.1
+transformers==4.49.0
+coremltools==8.3.0
+huggingface_hub==0.29.3
+safetensors==0.5.3
+numpy==1.26.4
+pillow==13.0.0   # resize pass-order rule mirrored in PILBilinearResizer.swift

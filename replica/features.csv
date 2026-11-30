@@ -1,0 +1,32 @@
+feature,area,priority,original,clone,notes
+Onboarding questions build a plan,onboarding,must,yes,yes,sex birth date height weight activity goal
+Daily calorie and macro targets computed,onboarding,must,yes,yes,Mifflin-St Jeor + activity factor
+Home dashboard with calories left ring,dashboard,must,yes,yes,
+Protein carbs fat remaining cards,dashboard,must,yes,yes,
+Week strip to switch day,dashboard,must,yes,yes,
+Recently logged meals list,dashboard,must,yes,yes,
+Take a photo of a meal,logging,must,yes,yes,
+Pick a meal photo from the gallery,logging,must,yes,yes,
+On-device nutrition estimate from photo,logging,must,cloud,yes,CalorieK via Core ML; no server
+Edit estimated values before saving,logging,must,yes,yes,
+Show estimate is approximate (+-119 kcal),logging,must,partial,yes,our addition from the model card
+Edit or delete a logged meal,logging,must,yes,yes,
+Manual meal entry,logging,must,yes,yes,
+Local persistence of meals and profile,data,must,yes,yes,SwiftData
+Weight log and trend chart,progress,should,yes,yes,
+Calorie history chart,progress,should,yes,yes,
+Edit profile and targets,settings,should,yes,yes,
+Model diagnostics and benchmark screen,settings,should,no,yes,our addition (PRD benchmarks)
+Dark mode,app,should,yes,yes,
+Servings multiplier,logging,should,yes,yes,
+Apple Health steps,integrations,could,yes,no,
+Streaks,engagement,could,yes,no,
+Water tracking,logging,could,yes,no,
+Download model on first launch (option B),ml,could,no,no,bundle first (option A)
+Barcode scan with food database,logging,skip,yes,skip,needs a licensed food database
+Nutrition label scan,logging,skip,yes,skip,later phase (Vision OCR)
+Describe a meal in text,logging,skip,yes,skip,would need an LLM; out of PRD
+Ingredient or dish identification,logging,skip,yes,skip,CalorieK does not do this
+Depth-sensor volume estimate,logging,skip,yes,skip,proprietary pipeline
+Subscription paywall,monetization,skip,yes,skip,not needed for a personal build
+Family plan and referrals,monetization,skip,yes,skip,their network and deals
