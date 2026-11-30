@@ -124,7 +124,7 @@ struct AnalyzingView: View {
                 ProgressView()
                 Text("Analyse de votre assiette…").font(DS.Font.headline)
                 Text(usesCloud
-                     ? "Reconnaissance des aliments et des portions par l'IA."
+                     ? "Gemini (aliments et portions) et CalorieK (sur l'iPhone) en parallèle."
                      : "Estimation hors ligne sur votre iPhone.")
                     .font(DS.Font.footnote).foregroundStyle(DS.Colors.textMuted).multilineTextAlignment(.center)
             }

@@ -51,6 +51,8 @@ struct MealEstimate: Equatable, Sendable {
     /// Why the vision model was not used (e.g. offline), shown to the user.
     var fallbackReason: String?
     var milliseconds: Double
+    /// CalorieK's own prediction for the same photo, run in parallel with the vision model.
+    var calorieKOpinion: NutritionPrediction?
 
     var rawValues: [Double] { [calories, weightGrams, proteinGrams, carbsGrams, fatGrams] }
 

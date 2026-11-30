@@ -27,27 +27,40 @@ enum MealAnalyzer {
         }
     }
 
-    static func analyze(_ photo: Photo, correction: String? = nil, previous: MealEstimate? = nil) async throws -> MealEstimate {
+    /// Runs Gemini (cloud) and CalorieK (on-device) at the same time on the same photo.
+    /// Gemini's result is the main estimate and carries CalorieK's numbers as a second opinion;
+    /// if Gemini is unavailable, CalorieK's result is used on its own with the reason shown.
+    static func analyze(_ photo: Photo) async throws -> MealEstimate {
         guard VisionSettings.hasAPIKey else {
-            return try await onDevice(photo, reason: "Reconnaissance des aliments désactivée : ajoutez une clé Gemini gratuite dans Réglages → Analyse IA. Estimation CalorieK hors ligne, peu fiable hors plateaux de cantine.")
+            let prediction = try await calorieK(photo)
+            return MealEstimate(calorieK: prediction, fallbackReason: "Reconnaissance des aliments désactivée : ajoutez une clé Gemini gratuite dans Réglages → Analyse IA. Estimation CalorieK seule, peu fiable hors plateaux de cantine.")
         }
-        do {
-            return try await GeminiVisionService.shared.analyze(jpeg: photo.jpeg, correction: correction, previous: previous)
-        } catch let visionError as GeminiVisionService.VisionError where visionError.allowsOfflineFallback {
-            do {
-                return try await onDevice(photo, reason: "\(visionError.localizedDescription) Estimation CalorieK hors ligne à la place.")
-            } catch {
-                throw visionError   // the cloud error is the one the user can act on
+
+        async let cloudResult = capture { try await GeminiVisionService.shared.analyze(jpeg: photo.jpeg) }
+        async let localResult = capture { try await calorieK(photo) }
+        let (cloud, local) = await (cloudResult, localResult)
+
+        switch cloud {
+        case .success(var estimate):
+            estimate.calorieKOpinion = try? local.get()
+            return estimate
+        case .failure(let error):
+            guard let visionError = error as? GeminiVisionService.VisionError, visionError.allowsOfflineFallback else {
+                throw error   // e.g. no food on the photo: never replaced by a CalorieK number
             }
+            guard case .success(let prediction) = local else { throw visionError }
+            return MealEstimate(calorieK: prediction, fallbackReason: "\(visionError.localizedDescription) Estimation CalorieK seule à la place.")
         }
     }
 
-    private static func onDevice(_ photo: Photo, reason: String) async throws -> MealEstimate {
-        let prediction: NutritionPrediction
+    private static func calorieK(_ photo: Photo) async throws -> NutritionPrediction {
         switch photo.original {
-        case .image(let image): prediction = try await CalorieKService.shared.analyze(image: image)
-        case .data(let data): prediction = try await CalorieKService.shared.analyze(imageData: data)
+        case .image(let image): return try await CalorieKService.shared.analyze(image: image)
+        case .data(let data): return try await CalorieKService.shared.analyze(imageData: data)
         }
-        return MealEstimate(calorieK: prediction, fallbackReason: reason)
+    }
+
+    private static func capture<T>(_ body: () async throws -> T) async -> Result<T, Error> {
+        do { return .success(try await body()) } catch { return .failure(error) }
     }
 }

@@ -22,6 +22,8 @@ Photo → MealAnalyzer (App/Sources/AI/MealAnalyzer.swift)
   │    épuisé (429 RESOURCE_EXHAUSTED) sur l'un → l'app essaie le suivant.
   ├─ pas de clé, hors ligne, clé refusée, tous les quotas épuisés → CalorieK sur l'iPhone, raison affichée
   └─ « aucun aliment » → écran d'erreur (jamais de chiffres inventés)
+Gemini et CalorieK tournent en parallèle (async let) sur la même photo : Gemini donne l'estimation
+principale, CalorieK s'affiche comme « deuxième avis » (kcal, macros, écart) avec « Utiliser ces valeurs ».
 Éditeur : liste des aliments (suppression d'un aliment), champ « Corriger l'analyse » qui relance
 le modèle avec la correction en texte, valeurs modifiables, aliments enregistrés avec le repas.
 ```
