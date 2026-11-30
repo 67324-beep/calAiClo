@@ -109,7 +109,8 @@ enum PILBilinearResizer {
         pixels.withUnsafeBufferPointer { src in
             hor.weights.withUnsafeBufferPointer { kk in
                 out.withUnsafeMutableBufferPointer { dst in
-                    for yy in 0..<rows {
+                  parallelRows(rows) { range in
+                    for yy in range {
                         let inRow = (yy + rowOffset) * width * 4
                         let outRow = yy * outWidth * 4
                         for xx in 0..<outWidth {
@@ -127,6 +128,7 @@ enum PILBilinearResizer {
                             dst[o] = clip8(s0); dst[o + 1] = clip8(s1); dst[o + 2] = clip8(s2); dst[o + 3] = 255
                         }
                     }
+                  }
                 }
             }
         }
@@ -141,7 +143,8 @@ enum PILBilinearResizer {
         pixels.withUnsafeBufferPointer { src in
             vert.weights.withUnsafeBufferPointer { kk in
                 out.withUnsafeMutableBufferPointer { dst in
-                    for yy in 0..<outHeight {
+                  parallelRows(outHeight) { range in
+                    for yy in range {
                         let (ymin, count) = vert.bounds[yy]
                         let kBase = yy * vert.kernelSize
                         for xx in 0..<width {
@@ -157,9 +160,21 @@ enum PILBilinearResizer {
                             dst[o] = clip8(s0); dst[o + 1] = clip8(s1); dst[o + 2] = clip8(s2); dst[o + 3] = 255
                         }
                     }
+                  }
                 }
             }
         }
         return out
+    }
+
+    /// Splits `count` output rows into contiguous chunks processed on all cores.
+    /// Every output row depends only on read-only inputs and is written by exactly one chunk,
+    /// so the result is identical to the sequential loop (bit-exact, deterministic).
+    private static func parallelRows(_ count: Int, _ body: (Range<Int>) -> Void) {
+        guard count > 0 else { return }
+        let chunks = min(count, max(1, ProcessInfo.processInfo.activeProcessorCount * 4))
+        DispatchQueue.concurrentPerform(iterations: chunks) { c in
+            body((count * c / chunks)..<(count * (c + 1) / chunks))
+        }
     }
 }
