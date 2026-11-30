@@ -2,18 +2,23 @@ import SwiftData
 import SwiftUI
 import UIKit
 
-/// Review and correct a CalorieK estimate (or enter a meal by hand), then save.
-/// The estimate is always presented as an estimate, with its 90 % interval.
+/// Review and correct a photo estimate (or enter a meal by hand), then save.
+/// The estimate is always presented as an estimate, with where it came from.
 struct MealEditorView: View {
     enum Mode {
-        case new(prediction: NutritionPrediction?, photo: UIImage?, date: Date)
+        case new(estimate: MealEstimate?, photo: UIImage?, date: Date)
         case edit(Meal)
     }
 
+    typealias Refine = (_ correction: String, _ previous: MealEstimate?) async throws -> MealEstimate
+
     let mode: Mode
+    let refine: Refine?
     let onDone: () -> Void
 
     @Environment(\.modelContext) private var context
+    @State private var estimate: MealEstimate?
+    @State private var items: [FoodItem] = []
     @State private var name = ""
     @State private var calories = 0.0
     @State private var weight = 0.0
@@ -24,15 +29,14 @@ struct MealEditorView: View {
     @State private var loaded = false
     @State private var fieldsVersion = 0
     @State private var confirmDelete = false
+    @State private var correction = ""
+    @State private var refining = false
+    @State private var refineError: String?
 
-    init(mode: Mode, onDone: @escaping () -> Void) {
+    init(mode: Mode, refine: Refine? = nil, onDone: @escaping () -> Void) {
         self.mode = mode
+        self.refine = refine
         self.onDone = onDone
-    }
-
-    private var prediction: NutritionPrediction? {
-        if case .new(let p, _, _) = mode { return p }
-        return nil
     }
 
     private var existing: Meal? {
@@ -40,8 +44,9 @@ struct MealEditorView: View {
         return nil
     }
 
-    private var estimate: [Double]? {
-        if let p = prediction { return p.rawValues }
+    /// Reference values the "edited" badge and the reset button compare against.
+    private var reference: [Double]? {
+        if let e = estimate { return e.rawValues }
         if let m = existing, let c = m.estimatedCalories {
             return [c, m.estimatedWeightGrams ?? 0, m.estimatedProteinGrams ?? 0, m.estimatedCarbsGrams ?? 0, m.estimatedFatGrams ?? 0]
         }
@@ -49,8 +54,8 @@ struct MealEditorView: View {
     }
 
     private var isEdited: Bool {
-        guard let e = estimate else { return false }
-        return zip(e, [calories, weight, protein, carbs, fat]).contains { abs($0 - $1) > 0.5 }
+        guard let e = reference else { return false }
+        return zip(e, [calories, weight, protein, carbs, fat]).contains { abs($0.rounded() - $1) > 0.5 }
     }
 
     private var isValid: Bool {
@@ -67,7 +72,14 @@ struct MealEditorView: View {
                 TextField("Nom du repas", text: $name)
                     .font(DS.Font.title)
                     .submitLabel(.done)
-                if estimate != nil { EstimateBanner(prediction: prediction, interval: prediction?.calorieInterval90 ?? NutritionPrediction.defaultInterval90Kcal, edited: isEdited, reset: resetToEstimate) }
+
+                if reference != nil {
+                    EstimateBanner(estimate: estimate, storedModel: existing?.modelVersion, edited: isEdited, reset: resetToEstimate)
+                }
+
+                if !items.isEmpty { ingredientList }
+
+                if refine != nil && estimate != nil { refineBox }
 
                 VStack(spacing: DS.Space.md) {
                     NumberField(title: "Calories", unit: "kcal", icon: "flame.fill", tint: DS.Colors.text, value: $calories)
@@ -94,7 +106,7 @@ struct MealEditorView: View {
 
                 Button(existing == nil ? "Enregistrer" : "Mettre à jour", action: save)
                     .buttonStyle(.primary)
-                    .disabled(!isValid)
+                    .disabled(!isValid || refining)
                     .padding(.top, DS.Space.sm)
 
                 if existing != nil {
@@ -120,6 +132,8 @@ struct MealEditorView: View {
         .onAppear(perform: load)
     }
 
+    // MARK: - Pieces
+
     @ViewBuilder private var photoHeader: some View {
         if case .new(_, let photo?, _) = mode {
             Image(uiImage: photo).resizable().scaledToFill()
@@ -132,19 +146,64 @@ struct MealEditorView: View {
         }
     }
 
+    private var ingredientList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Aliments détectés").font(DS.Font.headline).padding(.bottom, DS.Space.sm)
+            ForEach(items) { item in
+                HStack(alignment: .firstTextBaseline, spacing: DS.Space.md) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name).font(DS.Font.body)
+                        Text("\(item.portion) · \(Int(item.grams.rounded())) g")
+                            .font(DS.Font.caption).foregroundStyle(DS.Colors.textMuted)
+                    }
+                    Spacer()
+                    Text("\(Int(item.calories.rounded())) kcal").font(DS.Font.rounded(15, .semibold))
+                    if existing == nil {
+                        Button { remove(item) } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(DS.Colors.textMuted)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Retirer \(item.name)")
+                    }
+                }
+                .padding(.vertical, DS.Space.sm)
+                if item.id != items.last?.id { Divider() }
+            }
+        }
+        .card(padding: DS.Space.md)
+    }
+
+    private var refineBox: some View {
+        VStack(alignment: .leading, spacing: DS.Space.sm) {
+            Text("Corriger l'analyse").font(DS.Font.headline)
+            TextField("ex. « 2 œufs, pas d'huile, grande assiette »", text: $correction, axis: .vertical)
+                .lineLimit(1...3)
+                .textFieldStyle(.roundedBorder)
+            HStack {
+                if let refineError {
+                    Text(refineError).font(DS.Font.caption).foregroundStyle(DS.Colors.danger)
+                }
+                Spacer()
+                Button {
+                    Task { await runRefine() }
+                } label: {
+                    if refining { ProgressView() } else { Label("Recalculer", systemImage: "sparkles") }
+                }
+                .disabled(refining || correction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .card(padding: DS.Space.md)
+    }
+
+    // MARK: - Actions
+
     private func load() {
         guard !loaded else { return }
         loaded = true
         switch mode {
-        case .new(let p, _, let date):
+        case .new(let e, _, let date):
             name = Self.defaultName(for: date)
-            if let p {
-                calories = p.calories.rounded()
-                weight = p.weightGrams.rounded()
-                protein = p.proteinGrams.rounded()
-                carbs = p.carbsGrams.rounded()
-                fat = p.fatGrams.rounded()
-            }
+            if let e { apply(e) }
         case .edit(let m):
             name = m.name
             calories = m.calories
@@ -153,24 +212,64 @@ struct MealEditorView: View {
             carbs = m.carbsGrams
             fat = m.fatGrams
             servings = m.servings
+            items = m.estimateItems
         }
         fieldsVersion += 1
     }
 
+    private func apply(_ e: MealEstimate) {
+        estimate = e
+        items = e.items
+        if let n = e.mealName { name = n }
+        calories = e.calories.rounded(); weight = e.weightGrams.rounded(); protein = e.proteinGrams.rounded()
+        carbs = e.carbsGrams.rounded(); fat = e.fatGrams.rounded()
+        fieldsVersion += 1
+    }
+
+    private func remove(_ item: FoodItem) {
+        items.removeAll { $0.id == item.id }
+        calories = max(0, calories - item.calories.rounded())
+        weight = max(0, weight - item.grams.rounded())
+        protein = max(0, protein - item.proteinGrams.rounded())
+        carbs = max(0, carbs - item.carbsGrams.rounded())
+        fat = max(0, fat - item.fatGrams.rounded())
+        fieldsVersion += 1
+    }
+
+    private func runRefine() async {
+        guard let refine else { return }
+        refining = true
+        refineError = nil
+        do {
+            let result = try await refine(correction, estimate)
+            apply(result)
+            correction = ""
+        } catch {
+            refineError = error.localizedDescription
+        }
+        refining = false
+    }
+
     private func resetToEstimate() {
-        guard let e = estimate else { return }
-        calories = e[0].rounded(); weight = e[1].rounded(); protein = e[2].rounded(); carbs = e[3].rounded(); fat = e[4].rounded()
+        if let e = estimate {
+            apply(e)
+            return
+        }
+        guard let r = reference else { return }
+        calories = r[0].rounded(); weight = r[1].rounded(); protein = r[2].rounded(); carbs = r[3].rounded(); fat = r[4].rounded()
         fieldsVersion += 1
     }
 
     private func save() {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         switch mode {
-        case .new(let p, let photo, let date):
+        case .new(_, let photo, let date):
+            var stored = estimate
+            stored?.items = items
             let meal = Meal(name: trimmed, createdAt: date, photoData: photo.flatMap(Self.storedJPEG),
                             calories: calories, weightGrams: weight, proteinGrams: protein,
                             carbsGrams: carbs, fatGrams: fat, servings: servings,
-                            source: p == nil ? .manual : .photo, estimate: p)
+                            source: estimate == nil ? .manual : .photo, estimate: stored)
             context.insert(meal)
         case .edit(let m):
             m.name = trimmed
@@ -193,7 +292,7 @@ struct MealEditorView: View {
         onDone()
     }
 
-    /// Photos are stored downscaled (≤ 1024 px) — analysis always used the full-resolution original.
+    /// Photos are stored downscaled (≤ 1024 px) — analysis always used the original.
     private static func storedJPEG(_ image: UIImage) -> Data? {
         let maxSide: CGFloat = 1024
         let size = image.size
@@ -218,16 +317,22 @@ struct MealEditorView: View {
 }
 
 struct EstimateBanner: View {
-    let prediction: NutritionPrediction?
-    let interval: Double
+    let estimate: MealEstimate?
+    let storedModel: String?
     let edited: Bool
     let reset: () -> Void
+
+    private var isOnDevice: Bool {
+        if case .calorieK = estimate?.engine { return true }
+        if estimate == nil { return storedModel?.hasPrefix("CalorieK") ?? true }
+        return false
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.sm) {
             HStack(spacing: DS.Space.sm) {
-                Image(systemName: "sparkles")
-                Text("Estimation CalorieK").font(DS.Font.headline)
+                Image(systemName: isOnDevice ? "iphone" : "sparkles")
+                Text(isOnDevice ? "Estimation hors ligne (CalorieK)" : "Estimation IA").font(DS.Font.headline)
                 Spacer()
                 if edited {
                     Text("Modifiée").font(DS.Font.caption)
@@ -235,13 +340,12 @@ struct EstimateBanner: View {
                         .background(DS.Colors.surface, in: Capsule())
                 }
             }
-            Text("Valeurs estimées à partir de la photo, pas une mesure. Marge habituelle : ±\(Int(interval.rounded())) kcal (intervalle à 90 %). Le modèle tend à sous-estimer les repas copieux. Corrigez si besoin.")
-                .font(DS.Font.footnote).foregroundStyle(DS.Colors.textMuted)
+            if let reason = estimate?.fallbackReason {
+                Text(reason).font(DS.Font.footnote).foregroundStyle(DS.Colors.danger)
+            }
+            Text(detail).font(DS.Font.footnote).foregroundStyle(DS.Colors.textMuted)
             HStack {
-                if let p = prediction {
-                    Text("Calculé sur l'iPhone en \(Int(p.inferenceMilliseconds.rounded())) ms")
-                        .font(DS.Font.caption).foregroundStyle(DS.Colors.textMuted)
-                }
+                Text(footer).font(DS.Font.caption).foregroundStyle(DS.Colors.textMuted)
                 Spacer()
                 if edited {
                     Button("Rétablir l'estimation", action: reset).font(DS.Font.caption.weight(.semibold))
@@ -249,6 +353,23 @@ struct EstimateBanner: View {
             }
         }
         .card(padding: DS.Space.md)
+    }
+
+    private var detail: String {
+        if isOnDevice {
+            var interval = 119
+            if case .calorieK(let p) = estimate?.engine { interval = Int(p.calorieInterval90.rounded()) }
+            return "Valeurs estimées à partir de la photo, sans reconnaître les aliments. Marge habituelle : ±\(interval) kcal. Corrigez si besoin."
+        }
+        var text = "Aliments et portions estimés à partir de la photo, pas une mesure. Corrigez si besoin."
+        if let c = estimate?.confidence { text += " Confiance : \(c.label)." }
+        if let n = estimate?.notes { text += " \(n)" }
+        return text
+    }
+
+    private var footer: String {
+        if let e = estimate { return "\(e.modelLabel) · \(String(format: "%.1f", e.milliseconds / 1000)) s" }
+        return storedModel ?? ""
     }
 }
 

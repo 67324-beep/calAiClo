@@ -31,8 +31,8 @@ targets:
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSCameraUsageDescription: "CalAi utilise l'appareil photo pour estimer les calories de votre repas, directement sur l'iPhone."
-        NSPhotoLibraryUsageDescription: "CalAi lit la photo choisie pour estimer les calories de votre repas, directement sur l'iPhone."
+        NSCameraUsageDescription: "CalAi utilise l'appareil photo pour reconnaître les aliments de votre repas et estimer ses calories."
+        NSPhotoLibraryUsageDescription: "CalAi lit la photo choisie pour reconnaître les aliments et estimer les calories de votre repas."
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:

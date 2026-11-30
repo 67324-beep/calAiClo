@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Bindable var profile: UserProfile
     @Environment(\.modelContext) private var context
     @State private var confirmReset = false
+    @State private var hasKey = VisionSettings.hasAPIKey
 
     var body: some View {
         NavigationStack {
@@ -39,16 +40,22 @@ struct SettingsView: View {
                 }
 
                 Section("Analyse des photos") {
-                    NavigationLink("Modèle CalorieK et performances") { ModelDiagnosticsView() }
+                    NavigationLink {
+                        VisionSettingsView()
+                    } label: {
+                        LabeledContent("Analyse IA", value: hasKey ? "Activée" : "Clé requise")
+                    }
+                    NavigationLink("Modèle hors ligne CalorieK") { ModelDiagnosticsView() }
                 }
 
                 Section("À propos") {
-                    Text("Les valeurs nutritionnelles des photos sont estimées sur l'appareil par CalorieK (Dralkh, licence MIT), un modèle SigLIP2 affiné sur Nutrition5k. Aucune photo n'est envoyée à un serveur.")
+                    Text("Avec une clé API, la photo est envoyée à Claude (Anthropic) pour reconnaître les aliments et estimer les portions. Sans clé ou hors connexion, CalorieK (Dralkh, licence MIT) estime les valeurs sur l'iPhone, sans nommer les aliments.")
                         .font(DS.Font.footnote).foregroundStyle(DS.Colors.textMuted)
                     Button("Effacer toutes les données", role: .destructive) { confirmReset = true }
                 }
             }
             .navigationTitle("Réglages")
+            .onAppear { hasKey = VisionSettings.hasAPIKey }
             .onDisappear { try? context.save() }
             .confirmationDialog("Effacer le profil, les repas et les pesées ? Cette action est définitive.",
                                 isPresented: $confirmReset, titleVisibility: .visible) {
@@ -62,6 +69,98 @@ struct SettingsView: View {
         try? context.delete(model: WeightEntry.self)
         try? context.delete(model: UserProfile.self)
         try? context.save()
+    }
+}
+
+/// API key (Keychain), model and depth for the Claude vision analysis.
+struct VisionSettingsView: View {
+    @State private var keyField = ""
+    @State private var savedKey = VisionSettings.hasAPIKey
+    @State private var model = VisionSettings.model
+    @State private var deep = VisionSettings.deepAnalysis
+    @State private var testing = false
+    @State private var testResult: String?
+
+    var body: some View {
+        Form {
+            Section {
+                if savedKey {
+                    LabeledContent("Clé API", value: "Enregistrée")
+                    Button("Supprimer la clé", role: .destructive) {
+                        VisionSettings.apiKey = nil
+                        savedKey = false
+                        testResult = nil
+                    }
+                } else {
+                    SecureField("sk-ant-…", text: $keyField)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("Enregistrer la clé") {
+                        VisionSettings.apiKey = keyField
+                        keyField = ""
+                        savedKey = VisionSettings.hasAPIKey
+                    }
+                    .disabled(keyField.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            } header: {
+                Text("Clé API Anthropic")
+            } footer: {
+                Text("Créez une clé sur console.anthropic.com (facturée à l'usage). Elle est stockée dans le trousseau de l'iPhone. Avec une clé, chaque photo analysée est envoyée à Anthropic.")
+            }
+
+            Section {
+                Picker("Modèle", selection: $model) {
+                    ForEach(VisionModel.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                Toggle("Analyse approfondie", isOn: $deep)
+            } header: {
+                Text("Modèle de vision")
+            } footer: {
+                Text("L'analyse approfondie estime les portions avec plus de soin, mais elle est plus lente et coûte plus cher.")
+            }
+
+            if savedKey {
+                Section {
+                    Button(testing ? "Test en cours…" : "Tester avec une photo d'exemple") { runTest() }
+                        .disabled(testing)
+                    if let testResult {
+                        Text(testResult).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Analyse IA")
+        .onChange(of: model) { _, v in VisionSettings.model = v }
+        .onChange(of: deep) { _, v in VisionSettings.deepAnalysis = v }
+    }
+
+    /// Sends a synthetic picture (a drawn apple and a glass) to check the key and the round trip.
+    private func runTest() {
+        testing = true
+        testResult = nil
+        Task {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let size = CGSize(width: 800, height: 600)
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                UIColor.white.setFill(); ctx.fill(CGRect(origin: .zero, size: size))
+                UIColor.systemRed.setFill(); ctx.cgContext.fillEllipse(in: CGRect(x: 150, y: 200, width: 260, height: 250))
+                UIColor.brown.setFill(); ctx.fill(CGRect(x: 272, y: 150, width: 16, height: 60))
+                UIColor.systemGreen.setFill(); ctx.cgContext.fillEllipse(in: CGRect(x: 290, y: 140, width: 70, height: 35))
+            }
+            do {
+                guard let jpeg = ClaudeVisionService.prepareJPEG(image) else { throw ClaudeVisionService.VisionError.invalidImage }
+                let e = try await ClaudeVisionService.shared.analyze(jpeg: jpeg)
+                let list = e.items.map { "\($0.name) \(Int($0.grams.rounded())) g → \(Int($0.calories.rounded())) kcal" }
+                    .joined(separator: "\n")
+                testResult = "OK · \(e.modelLabel) · \(String(format: "%.1f", e.milliseconds / 1000)) s\n\(list)"
+            } catch {
+                testResult = error.localizedDescription
+            }
+            testing = false
+        }
     }
 }
 

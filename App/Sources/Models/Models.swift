@@ -159,7 +159,7 @@ final class Meal {
     var servings: Double
     var sourceRaw: String
 
-    /// The untouched CalorieK estimate (audit trail: what the model said vs what was logged).
+    /// The untouched photo estimate (audit trail: what the model said vs what was logged).
     var estimatedCalories: Double?
     var estimatedWeightGrams: Double?
     var estimatedProteinGrams: Double?
@@ -167,10 +167,12 @@ final class Meal {
     var estimatedFatGrams: Double?
     var modelVersion: String?
     var inferenceMilliseconds: Double?
+    /// Foods recognised by the vision model (JSON-encoded [FoodItem]); nil for CalorieK/manual.
+    var estimateItemsData: Data?
 
     init(name: String, createdAt: Date = .now, photoData: Data? = nil,
          calories: Double, weightGrams: Double, proteinGrams: Double, carbsGrams: Double, fatGrams: Double,
-         servings: Double = 1, source: MealSource, estimate: NutritionPrediction? = nil) {
+         servings: Double = 1, source: MealSource, estimate: MealEstimate? = nil) {
         self.id = UUID()
         self.createdAt = createdAt
         self.name = name
@@ -187,11 +189,17 @@ final class Meal {
         self.estimatedProteinGrams = estimate?.proteinGrams
         self.estimatedCarbsGrams = estimate?.carbsGrams
         self.estimatedFatGrams = estimate?.fatGrams
-        self.modelVersion = estimate?.modelVersion
-        self.inferenceMilliseconds = estimate?.inferenceMilliseconds
+        self.modelVersion = estimate?.modelLabel
+        self.inferenceMilliseconds = estimate?.milliseconds
+        if let items = estimate?.items, !items.isEmpty {
+            self.estimateItemsData = try? JSONEncoder().encode(items)
+        }
     }
 
     var source: MealSource { MealSource(rawValue: sourceRaw) ?? .manual }
+    var estimateItems: [FoodItem] {
+        estimateItemsData.flatMap { try? JSONDecoder().decode([FoodItem].self, from: $0) } ?? []
+    }
     var totalCalories: Double { calories * servings }
     var totalProtein: Double { proteinGrams * servings }
     var totalCarbs: Double { carbsGrams * servings }
