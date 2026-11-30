@@ -50,7 +50,7 @@ struct HomeView: View {
                 .padding(.bottom, 120)
             }
             .background(DS.Colors.surface.opacity(0.5))
-            .navigationTitle("Assiette")
+            .navigationTitle("CalAi")
             .overlay(alignment: .bottomTrailing) { fab }
         }
         // 1. choose how to log

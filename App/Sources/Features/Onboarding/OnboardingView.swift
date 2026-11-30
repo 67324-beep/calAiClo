@@ -65,7 +65,7 @@ struct OnboardingView: View {
                 Image(systemName: "fork.knife.circle.fill")
                     .font(.system(size: 72))
                     .foregroundStyle(DS.Colors.accent)
-                Text("Assiette").font(DS.Font.display)
+                Text("CalAi").font(DS.Font.display)
                 Text("Photographiez votre assiette, obtenez une estimation des calories et des macros — calculée directement sur votre iPhone, sans serveur.")
                     .font(DS.Font.body).foregroundStyle(DS.Colors.textMuted)
             }

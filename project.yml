@@ -26,13 +26,13 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Assiette
+        CFBundleDisplayName: CalAi
         CFBundleDevelopmentRegion: fr
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSCameraUsageDescription: "Assiette utilise l'appareil photo pour estimer les calories de votre repas, directement sur l'iPhone."
-        NSPhotoLibraryUsageDescription: "Assiette lit la photo choisie pour estimer les calories de votre repas, directement sur l'iPhone."
+        NSCameraUsageDescription: "CalAi utilise l'appareil photo pour estimer les calories de votre repas, directement sur l'iPhone."
+        NSPhotoLibraryUsageDescription: "CalAi lit la photo choisie pour estimer les calories de votre repas, directement sur l'iPhone."
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
