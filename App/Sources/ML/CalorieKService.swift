@@ -210,7 +210,7 @@ enum MemoryProbe {
 }
 
 enum DeviceInfo {
-    /// e.g. "iPhone14,3" for iPhone 13 Pro Max.
+    /// e.g. "iPhone15,4" for iPhone 15.
     static var modelIdentifier: String {
         var sys = utsname()
         uname(&sys)

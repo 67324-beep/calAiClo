@@ -65,7 +65,7 @@ struct SettingsView: View {
     }
 }
 
-/// On-device benchmarks for PRD phases 5 and 7 (run on the iPhone 13 Pro Max).
+/// On-device benchmarks for PRD phases 5 and 7 (reference device: iPhone 15).
 struct ModelDiagnosticsView: View {
     @State private var status: CalorieKService.Status = .notLoaded
     @State private var metadata: [String: String] = [:]

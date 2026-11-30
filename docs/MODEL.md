@@ -78,7 +78,9 @@ l'option B (téléchargement unique) peut être ajoutée sans toucher au reste s
 Quantification : non appliquée. fp16 est la précision native du Neural Engine. N'essayer une palettisation
 int8/6 bits qu'après une référence de précision fp16 mesurée sur de vraies photos.
 
-## Tests sur iPhone 13 Pro Max (phase 7)
+## Tests sur l'appareil (phase 7)
+
+Appareil de référence : **iPhone 15** (`iPhone15,4`, A16) — remplace l'iPhone 13 Pro Max prévu dans le PRD.
 
 Réglages → « Modèle CalorieK et performances » :
 
@@ -89,6 +91,19 @@ Réglages → « Modèle CalorieK et performances » :
 | stabilité | 50 analyses complètes à la suite : mémoire début / pic / fin, latence |
 | énergie | Xcode → Debug navigator → Energy Impact pendant le test de stabilité (ou Instruments › Energy Log) |
 
+### Résultats — iPhone 15, iOS 27.0, modèle `9049a8f9-fp16`, compute units « Tous »
+
+| mesure | valeur |
+| --- | --- |
+| chargement (modèle déjà compilé en cache par iOS) | 73,1 ms |
+| 1re prédiction | 19,0 ms |
+| inférence, 30 runs | médiane **9,2 ms**, p90 10,7 ms |
+| prétraitement photo 12 MP (redimensionnement Pillow, 1 cœur) | 239,4 ms |
+| mémoire phys_footprint | 31,5 Mo avant → 32,5 Mo après chargement → 176,6 Mo après les runs |
+
+À faire : test de stabilité (50 analyses), vrai chargement à froid (premier lancement après installation),
+impact énergétique.
+
 Tests fonctionnels manuels : photo caméra, photo galerie (HEIC), photo en portrait et en paysage,
 caméra refusée (réglages), mode avion (l'analyse doit marcher), app construite **sans** modèle
 (message d'erreur, pas de chiffres), correction des valeurs puis enregistrement, suppression d'un repas.
@@ -97,7 +112,7 @@ caméra refusée (réglages), mode avion (l'analyse doit marcher), app construit
 
 | critère | état |
 | --- | --- |
-| CalorieK réellement chargé dans l'app | code prêt ; à confirmer sur l'appareil |
+| CalorieK réellement chargé dans l'app | **oui** (benchmark sur iPhone 15, modèle 9049a8f9-fp16) |
 | Fonctionne sans serveur / sans internet | oui par construction (aucun code réseau dans le chemin d'analyse) ; à confirmer en mode avion |
 | Poids officiels | oui : révision épinglée + SHA-256 en métadonnées, chargement strict |
 | Encodeur + tête intégrés | oui : graphe unique image → 5 sorties ; validé par la parité |
@@ -105,4 +120,4 @@ caméra refusée (réglages), mode avion (l'analyse doit marcher), app construit
 | Core ML comparé à PyTorch | automatisé (CI macOS) ; **pas encore exécuté** |
 | Analyse depuis l'interface, résultats affichés | implémenté ; à tester sur l'appareil |
 | Stabilité après plusieurs analyses | outil intégré (50 analyses) ; à exécuter |
-| Temps d'inférence et mémoire mesurés | outil intégré ; **chiffres à relever sur l'iPhone 13 Pro Max** |
+| Temps d'inférence et mémoire mesurés | **oui** sur iPhone 15 : 9,2 ms d'inférence (médiane), 177 Mo après benchmark |
