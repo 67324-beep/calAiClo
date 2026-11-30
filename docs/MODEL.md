@@ -2,29 +2,35 @@
 
 Voir aussi : [MODEL_AUDIT.md](MODEL_AUDIT.md) (phase 1).
 
-## Analyse principale : modèle de vision Claude (depuis le 2026-11-30)
+## Analyse principale : modèle de vision Gemini (depuis le 2026-11-30)
 
 Retour du test réel : CalorieK « ne détecte rien ». Le code était fidèle à la référence PyTorch (parité CI) ;
 la limite vient du modèle : il ne nomme aucun aliment, il sort 5 nombres, et il n'a vu que des plateaux de
 la cafétéria Nutrition5k photographiés du dessus. CalAI, d'après ce que ses fondateurs ont dit publiquement,
-s'appuie sur des grands modèles de vision du commerce via API, et non sur un modèle maison embarqué.
-L'app fait désormais pareil, avec la clé de l'utilisateur :
+s'appuie sur de grands modèles de vision du commerce via API. L'app fait pareil avec Google Gemini, dont
+l'offre gratuite couvre un usage personnel (une première version avec Claude a été remplacée : trop chère).
 
 ```
 Photo → MealAnalyzer (App/Sources/AI/MealAnalyzer.swift)
-  ├─ clé API enregistrée → ClaudeVisionService : JPEG ≤ 1568 px, POST /v1/messages,
-  │    sortie structurée (json_schema) : contains_food, meal_name, items[{name, portion, grams,
-  │    calories, protein_g, carbs_g, fat_g}], confidence, notes. Totaux = somme des éléments.
-  │    Modèle au choix (Réglages → Analyse IA) : claude-opus-5-5 par défaut, effort low
-  │    (ou high pour l'« analyse approfondie »), repli serveur en cas de refus (fallbacks: "default").
-  ├─ pas de clé, hors ligne, 401/429/5xx → CalorieK sur l'iPhone, avec la raison affichée
+  ├─ clé Gemini enregistrée → GeminiVisionService : JPEG ≤ 1024 px (≈ 2 tuiles de 258 tokens),
+  │    POST v1beta/models/{modèle}:generateContent, en-tête x-goog-api-key,
+  │    responseMimeType application/json + responseJsonSchema (repli : schéma dans le prompt si refusé),
+  │    thinkingLevel minimal/low (high pour l'« analyse approfondie »).
+  │    Sortie : contains_food, meal_name, items[{name, portion, grams, calories, protein_g, carbs_g, fat_g}],
+  │    confidence, notes. Totaux = somme des éléments.
+  │    Modèles : gemini-3.8-flash (défaut), gemini-3.5-flash-lite, gemini-3.1-flash-lite. Quota gratuit
+  │    épuisé (429 RESOURCE_EXHAUSTED) sur l'un → l'app essaie le suivant.
+  ├─ pas de clé, hors ligne, clé refusée, tous les quotas épuisés → CalorieK sur l'iPhone, raison affichée
   └─ « aucun aliment » → écran d'erreur (jamais de chiffres inventés)
 Éditeur : liste des aliments (suppression d'un aliment), champ « Corriger l'analyse » qui relance
-le modèle avec la correction en texte, valeurs modifiables, enregistrement des aliments avec le repas.
+le modèle avec la correction en texte, valeurs modifiables, aliments enregistrés avec le repas.
 ```
 
-La clé est stockée dans le trousseau (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`). Avec une clé,
-chaque photo analysée part chez Anthropic ; l'app le dit dans l'écran d'analyse et dans les Réglages.
+Coût : gratuit dans les limites quotidiennes de l'offre gratuite (par projet Google, remise à zéro à minuit,
+heure du Pacifique). En payant, avec les prix publiés au 2026-11-30, gemini-3.1-flash-lite coûte environ
+0,25 $ par million de tokens en entrée et 1,50 $ en sortie, soit de l'ordre de 0,0005 à 0,001 $ par photo.
+En version gratuite, Google peut utiliser les requêtes pour améliorer ses produits ; l'app le dit dans les Réglages.
+La clé est stockée dans le trousseau (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`).
 Réglages → Analyse IA → « Tester avec une photo d'exemple » vérifie la clé et l'aller-retour.
 
 ## Architecture CalorieK (analyse hors ligne)

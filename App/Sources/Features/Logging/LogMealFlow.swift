@@ -14,7 +14,7 @@ struct LoggingRequest: Identifiable {
     let kind: Kind
 }
 
-/// Photo → analysis (Claude vision, or CalorieK offline) → editable result → save. Presented full screen.
+/// Photo → analysis (Gemini vision, or CalorieK offline) → editable result → save. Presented full screen.
 struct LogMealFlow: View {
     let request: LoggingRequest
     let mealDate: Date
@@ -64,7 +64,7 @@ struct LogMealFlow: View {
     private var refineAction: MealEditorView.Refine? {
         guard let jpeg = prepared?.jpeg, VisionSettings.hasAPIKey else { return nil }
         return { correction, previous in
-            try await ClaudeVisionService.shared.analyze(jpeg: jpeg, correction: correction, previous: previous)
+            try await GeminiVisionService.shared.analyze(jpeg: jpeg, correction: correction, previous: previous)
         }
     }
 

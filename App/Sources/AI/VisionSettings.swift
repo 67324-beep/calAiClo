@@ -1,49 +1,54 @@
 import Foundation
 import Security
 
-/// Which Claude model analyses photos, and how hard it thinks. Stored in UserDefaults.
+/// Gemini models usable for photo analysis. All are on Google's free tier (each with its own daily
+/// quota), so when one runs out the service moves on to the next one in `fallbackChain`.
 enum VisionModel: String, CaseIterable, Identifiable {
-    case opus = "claude-opus-5-5"
-    case sonnet = "claude-sonnet-5-5"
-    case haiku = "claude-haiku-5-5"
+    case flash = "gemini-3.8-flash"
+    case flashLite = "gemini-3.5-flash-lite"
+    case flashLiteOld = "gemini-3.1-flash-lite"
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .opus: return "Claude Opus 5.5 (le plus précis)"
-        case .sonnet: return "Claude Sonnet 5.5 (rapide)"
-        case .haiku: return "Claude Haiku 5.5 (très rapide, économique)"
+        case .flash: return "Gemini 3.8 Flash (le plus précis)"
+        case .flashLite: return "Gemini 3.5 Flash-Lite (rapide)"
+        case .flashLiteOld: return "Gemini 3.1 Flash-Lite (le moins cher)"
         }
     }
 
-    /// Server-side refusal fallback exists for Opus 5.5 and Sonnet 5.5, not for Haiku 5.5.
-    var supportsServerFallback: Bool { self != .haiku }
+    /// Lightest thinking level the model accepts ("minimal" is near-off; 3.8 Flash starts at "low").
+    var fastThinkingLevel: String { self == .flash ? "low" : "minimal" }
+
+    /// Selected model first, then the others: a 429 on one free quota falls through to the next.
+    var fallbackChain: [VisionModel] { [self] + VisionModel.allCases.filter { $0 != self } }
 }
 
 enum VisionSettings {
-    private static let modelKey = "vision.model"
+    private static let modelKey = "vision.geminiModel"
     private static let deepKey = "vision.deepAnalysis"
+    private static let keyAccount = "gemini-api-key"
 
     static var model: VisionModel {
-        get { UserDefaults.standard.string(forKey: modelKey).flatMap(VisionModel.init) ?? .opus }
+        get { UserDefaults.standard.string(forKey: modelKey).flatMap(VisionModel.init) ?? .flash }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: modelKey) }
     }
 
-    /// false → effort "low" (a few seconds); true → effort "high" (slower, more careful portions).
+    /// false → light thinking (fast, cheapest); true → "high" (slower, more careful portions).
     static var deepAnalysis: Bool {
         get { UserDefaults.standard.bool(forKey: deepKey) }
         set { UserDefaults.standard.set(newValue, forKey: deepKey) }
     }
 
     static var apiKey: String? {
-        get { KeychainStore.read(account: "anthropic-api-key") }
+        get { KeychainStore.read(account: keyAccount) }
         set {
             let trimmed = newValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if trimmed.isEmpty {
-                KeychainStore.delete(account: "anthropic-api-key")
+                KeychainStore.delete(account: keyAccount)
             } else {
-                KeychainStore.write(trimmed, account: "anthropic-api-key")
+                KeychainStore.write(trimmed, account: keyAccount)
             }
         }
     }

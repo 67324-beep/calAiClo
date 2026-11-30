@@ -2,12 +2,12 @@ import Foundation
 import UIKit
 
 /// Chooses the engine for a photo:
-/// 1. Claude vision (food names + per-item portions) when an API key is saved;
+/// 1. Gemini vision (food names + per-item portions) when an API key is saved;
 /// 2. on-device CalorieK when there is no key or the network/service fails — the editor says so.
 /// "No food on the photo" is never papered over with a CalorieK number.
 enum MealAnalyzer {
     struct Photo: Sendable {
-        let jpeg: Data          // upright, ≤ 1568 px, for the vision model
+        let jpeg: Data          // upright, ≤ 1024 px, for the vision model
         let original: Original  // full resolution, for CalorieK's exact preprocessing
 
         enum Original: @unchecked Sendable {
@@ -19,21 +19,21 @@ enum MealAnalyzer {
     static func preparePhoto(_ input: LoggingRequest.PhotoInput) -> Photo? {
         switch input {
         case .camera(let image):
-            guard let jpeg = ClaudeVisionService.prepareJPEG(image) else { return nil }
+            guard let jpeg = GeminiVisionService.prepareJPEG(image) else { return nil }
             return Photo(jpeg: jpeg, original: .image(image))
         case .library(let data):
-            guard let image = UIImage(data: data), let jpeg = ClaudeVisionService.prepareJPEG(image) else { return nil }
+            guard let image = UIImage(data: data), let jpeg = GeminiVisionService.prepareJPEG(image) else { return nil }
             return Photo(jpeg: jpeg, original: .data(data))
         }
     }
 
     static func analyze(_ photo: Photo, correction: String? = nil, previous: MealEstimate? = nil) async throws -> MealEstimate {
         guard VisionSettings.hasAPIKey else {
-            return try await onDevice(photo, reason: "Reconnaissance des aliments désactivée : ajoutez une clé API dans Réglages → Analyse IA. Estimation CalorieK hors ligne, peu fiable hors plateaux de cantine.")
+            return try await onDevice(photo, reason: "Reconnaissance des aliments désactivée : ajoutez une clé Gemini gratuite dans Réglages → Analyse IA. Estimation CalorieK hors ligne, peu fiable hors plateaux de cantine.")
         }
         do {
-            return try await ClaudeVisionService.shared.analyze(jpeg: photo.jpeg, correction: correction, previous: previous)
-        } catch let visionError as ClaudeVisionService.VisionError where visionError.allowsOfflineFallback {
+            return try await GeminiVisionService.shared.analyze(jpeg: photo.jpeg, correction: correction, previous: previous)
+        } catch let visionError as GeminiVisionService.VisionError where visionError.allowsOfflineFallback {
             do {
                 return try await onDevice(photo, reason: "\(visionError.localizedDescription) Estimation CalorieK hors ligne à la place.")
             } catch {

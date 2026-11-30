@@ -49,7 +49,7 @@ struct SettingsView: View {
                 }
 
                 Section("À propos") {
-                    Text("Avec une clé API, la photo est envoyée à Claude (Anthropic) pour reconnaître les aliments et estimer les portions. Sans clé ou hors connexion, CalorieK (Dralkh, licence MIT) estime les valeurs sur l'iPhone, sans nommer les aliments.")
+                    Text("Avec une clé Gemini, la photo est envoyée à Google pour reconnaître les aliments et estimer les portions. Sans clé ou hors connexion, CalorieK (Dralkh, licence MIT) estime les valeurs sur l'iPhone, sans nommer les aliments.")
                         .font(DS.Font.footnote).foregroundStyle(DS.Colors.textMuted)
                     Button("Effacer toutes les données", role: .destructive) { confirmReset = true }
                 }
@@ -72,7 +72,7 @@ struct SettingsView: View {
     }
 }
 
-/// API key (Keychain), model and depth for the Claude vision analysis.
+/// API key (Keychain), model and depth for the Gemini vision analysis.
 struct VisionSettingsView: View {
     @State private var keyField = ""
     @State private var savedKey = VisionSettings.hasAPIKey
@@ -92,7 +92,7 @@ struct VisionSettingsView: View {
                         testResult = nil
                     }
                 } else {
-                    SecureField("sk-ant-…", text: $keyField)
+                    SecureField("AIza…", text: $keyField)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     Button("Enregistrer la clé") {
@@ -103,9 +103,9 @@ struct VisionSettingsView: View {
                     .disabled(keyField.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             } header: {
-                Text("Clé API Anthropic")
+                Text("Clé API Gemini (gratuite)")
             } footer: {
-                Text("Créez une clé sur console.anthropic.com (facturée à l'usage). Elle est stockée dans le trousseau de l'iPhone. Avec une clé, chaque photo analysée est envoyée à Anthropic.")
+                Text("Créez une clé gratuite sur aistudio.google.com (bouton « Get API key », sans carte bancaire). Elle est stockée dans le trousseau de l'iPhone. Chaque photo analysée est envoyée à Google ; en version gratuite, Google peut s'en servir pour améliorer ses produits. Si le quota gratuit d'un modèle est épuisé, l'app passe au suivant.")
             }
 
             Section {
@@ -118,7 +118,7 @@ struct VisionSettingsView: View {
             } header: {
                 Text("Modèle de vision")
             } footer: {
-                Text("L'analyse approfondie estime les portions avec plus de soin, mais elle est plus lente et coûte plus cher.")
+                Text("L'analyse approfondie estime les portions avec plus de soin, mais elle est plus lente et consomme plus de quota.")
             }
 
             if savedKey {
@@ -151,8 +151,8 @@ struct VisionSettingsView: View {
                 UIColor.systemGreen.setFill(); ctx.cgContext.fillEllipse(in: CGRect(x: 290, y: 140, width: 70, height: 35))
             }
             do {
-                guard let jpeg = ClaudeVisionService.prepareJPEG(image) else { throw ClaudeVisionService.VisionError.invalidImage }
-                let e = try await ClaudeVisionService.shared.analyze(jpeg: jpeg)
+                guard let jpeg = GeminiVisionService.prepareJPEG(image) else { throw GeminiVisionService.VisionError.invalidImage }
+                let e = try await GeminiVisionService.shared.analyze(jpeg: jpeg)
                 let list = e.items.map { "\($0.name) \(Int($0.grams.rounded())) g → \(Int($0.calories.rounded())) kcal" }
                     .joined(separator: "\n")
                 testResult = "OK · \(e.modelLabel) · \(String(format: "%.1f", e.milliseconds / 1000)) s\n\(list)"
