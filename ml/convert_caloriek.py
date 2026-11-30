@@ -151,8 +151,17 @@ def build_models(ckpt: dict):
 
     vision = SiglipVisionModel.from_pretrained(BASE_MODEL, attn_implementation="eager")
     head = NutritionHead()
-    vision.load_state_dict(ckpt["vision_state"], strict=True)
+    # The official checkpoint stores the *inner* transformer's state dict (keys "embeddings.*",
+    # "encoder.*", "post_layernorm.*", "head.*"), i.e. SiglipVisionModel.vision_model, without the
+    # "vision_model." prefix. Load it where it belongs, strictly (every key must match).
+    vision_state = ckpt["vision_state"]
+    prefixed = all(k.startswith("vision_model.") for k in vision_state)
+    target = vision if prefixed else vision.vision_model
+    target.load_state_dict(vision_state, strict=True)
     head.load_state_dict(ckpt["head_state"], strict=True)
+    print(f"[ok] vision_state: {len(vision_state)} tensors into "
+          f"{'SiglipVisionModel' if prefixed else 'SiglipVisionModel.vision_model'}; "
+          f"head_state: {len(ckpt['head_state'])} tensors")
     vision.eval()
     head.eval()
     return vision, head
@@ -393,5 +402,23 @@ def main():
     sys.exit(1 if failed else 0)
 
 
+def _gh_error(title: str, message: str) -> None:
+    """Surface the failure as a GitHub Actions annotation (visible without opening the log)."""
+    msg = message[-4000:].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+    print(f"::error title={title}::{msg}", flush=True)
+
+
 if __name__ == "__main__":
-    main()
+    import traceback
+
+    try:
+        main()
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            _gh_error("convert_caloriek stopped", e.code)
+        elif e.code not in (0, None):
+            _gh_error("convert_caloriek failed", f"exit code {e.code} (parity limits exceeded? see PARITY.md)")
+        raise
+    except BaseException:
+        _gh_error("convert_caloriek crashed", traceback.format_exc())
+        raise

@@ -28,16 +28,22 @@ jobs:
         with:
           path: ~/.cache/huggingface
           key: hf-${{ hashFiles('ml/convert_caloriek.py') }}
+      - name: Install Python dependencies
+        run: pip install -r ml/requirements.txt
       - name: Convert CalorieK to Core ML
         run: |
-          pip install -r ml/requirements.txt
           python -I ml/convert_caloriek.py --out ml/build --hf-samples 8 \
             ${{ inputs.trust_pickle && '--trust-pickle' || '' }}
       - name: Swift pipeline parity (app code vs PyTorch)
         run: |
           mkdir -p build
-          swiftc -O -o build/parity tools/parity/main.swift \
-            App/Sources/ML/CalorieKEngine.swift App/Sources/ML/PILBilinearResizer.swift App/Sources/ML/NutritionPrediction.swift
+          if ! swiftc -O -o build/parity tools/parity/main.swift \
+              App/Sources/ML/CalorieKEngine.swift App/Sources/ML/PILBilinearResizer.swift \
+              App/Sources/ML/NutritionPrediction.swift > build/swiftc.log 2>&1; then
+            grep -E "error:" build/swiftc.log | head -20 | sed 's/^/::error::/'
+            cat build/swiftc.log
+            exit 1
+          fi
           build/parity ml/build/parity ml/build/CalorieK_fp16.mlpackage 10
       - name: Bundle the fp16 model in the app
         run: cp -R ml/build/CalorieK_fp16.mlpackage App/Model/CalorieK.mlpackage
@@ -49,14 +55,22 @@ jobs:
           xcodegen generate
       - name: Archive
         run: |
-          xcodebuild -project Assiette.xcodeproj -scheme Assiette -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/Assiette.xcarchive \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive
+          mkdir -p build
+          if ! xcodebuild -project Assiette.xcodeproj -scheme Assiette -configuration Release \
+              -sdk iphoneos -destination 'generic/platform=iOS' -archivePath build/Assiette.xcarchive \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" archive \
+              > build/xcodebuild.log 2>&1; then
+            # Compiler errors become annotations (readable without opening the log).
+            grep -E "(error|fatal error):" build/xcodebuild.log | sort -u | head -40 | sed 's/^/::error::/'
+            tail -80 build/xcodebuild.log
+            exit 1
+          fi
+          tail -5 build/xcodebuild.log
       - name: Package IPA
         run: |
           mkdir -p build/Payload
           cp -R build/Assiette.xcarchive/Products/Applications/Assiette.app build/Payload/
-          test -d build/Payload/Assiette.app/CalorieK.mlmodelc || (echo "CalorieK.mlmodelc missing from the app bundle" && exit 1)
+          test -d build/Payload/Assiette.app/CalorieK.mlmodelc || { echo "::error::CalorieK.mlmodelc missing from the app bundle"; exit 1; }
           (cd build && zip -qry Assiette-unsigned.ipa Payload)
           du -sh build/Payload/Assiette.app build/Payload/Assiette.app/CalorieK.mlmodelc build/Assiette-unsigned.ipa
 
@@ -67,11 +81,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: caloriek-parity-reports
+          name: caloriek-reports-and-logs
+          if-no-files-found: ignore
           path: |
             ml/build/parity/PARITY.md
             ml/build/parity/SWIFT_PARITY.md
             ml/build/parity/reference.json
+            build/swiftc.log
+            build/xcodebuild.log
       - uses: actions/upload-artifact@v4
         with:
           name: CalorieK-mlpackage
