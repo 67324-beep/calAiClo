@@ -1,23 +1,33 @@
-# Assiette
+# CalAi
 
-Suivi des calories pour iOS (SwiftUI, iOS 17+), inspiré du parcours de Cal AI et reconstruit en salle blanche :
-photo d'un repas → estimation des calories, du poids, des protéines, glucides et lipides **calculée sur l'iPhone**
-par le modèle open source [CalorieK](https://huggingface.co/Dralkh/CalorieK) (MIT) via Core ML. Pas de serveur, pas d'API.
+Suivi des calories pour iOS et Android, reconstruit en salle blanche à partir du parcours de Cal AI :
+photo d'un repas → Google Gemini reconnaît les aliments et estime le poids, les calories, les protéines,
+les glucides et les lipides de chacun. Tout reste modifiable, et une correction en texte relance l'analyse.
+Il faut une clé API Gemini (gratuite sur aistudio.google.com) à saisir dans Réglages → Analyse IA.
 
 | dossier | contenu |
 | --- | --- |
-| `App/Sources` | app SwiftUI + SwiftData (`ML/` = CalorieKService, CalorieKEngine, NutritionPrediction) |
-| `ml/` | script de conversion PyTorch → Core ML avec contrôles de parité |
-| `tools/parity` | test du pipeline Swift de l'app contre PyTorch (macOS) |
-| `docs/` | audit du modèle, reconstruction, tests et benchmarks |
+| `App/Sources` | app iOS SwiftUI + SwiftData (iOS 17+), analyse dans `AI/` |
+| `android/` | app Android Kotlin + Jetpack Compose (Android 9+), analyse dans `ai/` |
+| `docs/MODEL.md` | fonctionnement de l'analyse Gemini, coûts, confidentialité |
 | `replica/` | recon de l'app d'origine, matrice de fonctionnalités, tokens de design |
-| `.github/workflows/build-ipa.yml` | conversion + parité + IPA non signée (macOS) |
+| `.github/workflows/build-ipa.yml` | IPA iOS non signée (macOS) |
+| `.github/workflows/build-apk.yml` | APK Android signée (Ubuntu) |
 
 ## Construire
 
-- **Mac** : voir `docs/MODEL.md` pour générer `App/Model/CalorieK.mlpackage`, puis
-  `brew install xcodegen && xcodegen generate && open Assiette.xcodeproj`.
-- **Sans Mac** : pousser sur GitHub ; le workflow produit `Assiette-unsigned.ipa` (à signer / sideloader)
-  et les rapports de parité.
+- **iOS** : sur Mac, `brew install xcodegen && xcodegen generate`, puis ouvrir le projet. Sans Mac, chaque push
+  sur `main` produit l'artefact `CalAi-unsigned-ipa` (à signer / sideloader).
+- **Android** : chaque push qui touche `android/` produit l'artefact `CalAi-apk` (fichier `CalAi.apk` à installer
+  sur le téléphone). En local : Android Studio, ouvrir le dossier `android/`.
 
-Les estimations sont présentées comme telles (±119 kcal, intervalle à 90 %), et toutes les valeurs restent modifiables.
+### Clé de signature Android
+
+Pour que chaque nouvelle APK s'installe par-dessus l'ancienne (sans perdre les données), le workflow signe avec
+une clé fixe lue dans deux secrets du dépôt (Settings → Secrets and variables → Actions) :
+
+- `ANDROID_KEYSTORE_BASE64` : le fichier PKCS12 encodé en base64 (alias `calai`) ;
+- `ANDROID_KEYSTORE_PASSWORD` : son mot de passe.
+
+Sans ces secrets, l'APK est signée avec une clé de debug temporaire : elle s'installe, mais une mise à jour
+demande de désinstaller d'abord. Ne jamais committer la clé (`.gitignore` exclut `signing/`, `*.p12`, `*.jks`).

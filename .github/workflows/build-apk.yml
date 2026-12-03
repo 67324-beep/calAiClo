@@ -1,0 +1,73 @@
+name: Build APK (Android)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/build-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      # Same signing key on every build, so a new APK installs over the old one and keeps your data.
+      # Without the two secrets the APK is signed with this runner's throwaway debug key:
+      # it still installs, but updating then means uninstalling first (data is lost).
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/calai.p12"
+            echo "CALAI_KEYSTORE_FILE=$RUNNER_TEMP/calai.p12" >> "$GITHUB_ENV"
+            echo "CALAI_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "Release key loaded."
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD not set: APK signed with a temporary debug key (updates will need an uninstall)."
+          fi
+
+      - name: Build release APK
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee "$RUNNER_TEMP/gradle.log" || {
+            grep -E '^e: |What went wrong|error:' "$RUNNER_TEMP/gradle.log" | head -40 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit 1
+          }
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/CalAi.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CalAi-apk
+          path: ${{ runner.temp }}/CalAi.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: gradle-log
+          path: ${{ runner.temp }}/gradle.log
