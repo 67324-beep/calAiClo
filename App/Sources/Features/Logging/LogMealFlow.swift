@@ -14,7 +14,7 @@ struct LoggingRequest: Identifiable {
     let kind: Kind
 }
 
-/// Photo → analysis (Gemini vision, or CalorieK offline) → editable result → save. Presented full screen.
+/// Photo → Gemini vision analysis → editable result → save. Presented full screen.
 struct LogMealFlow: View {
     let request: LoggingRequest
     let mealDate: Date
@@ -28,7 +28,7 @@ struct LogMealFlow: View {
     @Environment(\.dismiss) private var dismiss
     @State private var phase: Phase = .analyzing
     @State private var photo: UIImage?
-    @State private var prepared: MealAnalyzer.Photo?
+    @State private var jpeg: Data?
     @State private var started = false
 
     var body: some View {
@@ -36,7 +36,7 @@ struct LogMealFlow: View {
             Group {
                 switch phase {
                 case .analyzing:
-                    AnalyzingView(photo: photo, usesCloud: VisionSettings.hasAPIKey)
+                    AnalyzingView(photo: photo)
                 case .failed(let message):
                     AnalysisErrorView(message: message,
                                       retry: { Task { await analyze() } },
@@ -59,12 +59,11 @@ struct LogMealFlow: View {
         }
     }
 
-    /// "Corriger l'analyse": only the vision model can take a text correction. Errors stay inline
-    /// in the editor (no silent switch to CalorieK over a good estimate).
+    /// "Corriger l'analyse": re-runs the vision model with the user's text correction (errors stay inline).
     private var refineAction: MealEditorView.Refine? {
-        guard let jpeg = prepared?.jpeg, VisionSettings.hasAPIKey else { return nil }
+        guard let jpeg, VisionSettings.hasAPIKey else { return nil }
         return { correction, previous in
-            try await GeminiVisionService.shared.analyze(jpeg: jpeg, correction: correction, previous: previous)
+            try await MealAnalyzer.analyze(jpeg: jpeg, correction: correction, previous: previous)
         }
     }
 
@@ -77,19 +76,19 @@ struct LogMealFlow: View {
             case .camera(let image): photo = image
             case .library(let data): photo = UIImage(data: data)
             }
-            prepared = await Task.detached(priority: .userInitiated) { MealAnalyzer.preparePhoto(input) }.value
+            jpeg = await Task.detached(priority: .userInitiated) { MealAnalyzer.prepareJPEG(input) }.value
             await analyze()
         }
     }
 
     private func analyze() async {
-        guard let prepared else {
+        guard let jpeg else {
             phase = .failed("Cette photo n'a pas pu être lue.")
             return
         }
         phase = .analyzing
         do {
-            let estimate = try await MealAnalyzer.analyze(prepared)
+            let estimate = try await MealAnalyzer.analyze(jpeg: jpeg)
             withAnimation(DS.Motion.base) { phase = .editing(estimate) }
         } catch {
             phase = .failed(error.localizedDescription)
@@ -99,7 +98,6 @@ struct LogMealFlow: View {
 
 struct AnalyzingView: View {
     let photo: UIImage?
-    let usesCloud: Bool
     @State private var scan = false
 
     var body: some View {
@@ -123,9 +121,7 @@ struct AnalyzingView: View {
             VStack(spacing: DS.Space.sm) {
                 ProgressView()
                 Text("Analyse de votre assiette…").font(DS.Font.headline)
-                Text(usesCloud
-                     ? "Gemini (aliments et portions) et CalorieK (sur l'iPhone) en parallèle."
-                     : "Estimation hors ligne sur votre iPhone.")
+                Text("Reconnaissance des aliments et des portions par Gemini.")
                     .font(DS.Font.footnote).foregroundStyle(DS.Colors.textMuted).multilineTextAlignment(.center)
             }
         }

@@ -79,8 +79,6 @@ struct MealEditorView: View {
 
                 if !items.isEmpty { ingredientList }
 
-                if let k = estimate?.calorieKOpinion { secondOpinion(k) }
-
                 if refine != nil && estimate != nil { refineBox }
 
                 VStack(spacing: DS.Space.md) {
@@ -175,29 +173,6 @@ struct MealEditorView: View {
         .card(padding: DS.Space.md)
     }
 
-    /// CalorieK (Hugging Face, on the iPhone) ran on the same photo in parallel with Gemini.
-    private func secondOpinion(_ k: NutritionPrediction) -> some View {
-        let gap = Int((k.calories - (estimate?.calories ?? 0)).rounded())
-        return VStack(alignment: .leading, spacing: DS.Space.sm) {
-            HStack(spacing: DS.Space.sm) {
-                Image(systemName: "iphone")
-                Text("Deuxième avis : CalorieK").font(DS.Font.headline)
-                Spacer()
-                Text("\(Int(k.calories.rounded())) kcal").font(DS.Font.rounded(17, .bold))
-            }
-            Text("P \(Int(k.proteinGrams.rounded())) g · G \(Int(k.carbsGrams.rounded())) g · L \(Int(k.fatGrams.rounded())) g · \(Int(k.weightGrams.rounded())) g")
-                .font(DS.Font.footnote).foregroundStyle(DS.Colors.textMuted)
-            Text("Modèle Hugging Face calculé sur l'iPhone en même temps que Gemini (\(Int(k.inferenceMilliseconds.rounded())) ms). Écart avec Gemini : \(gap >= 0 ? "+" : "")\(gap) kcal. Il ne reconnaît pas les aliments et se trompe souvent hors plateaux de cantine.")
-                .font(DS.Font.caption).foregroundStyle(DS.Colors.textMuted)
-            HStack {
-                Spacer()
-                Button("Utiliser ces valeurs") { useCalorieK(k) }
-                    .font(DS.Font.caption.weight(.semibold))
-            }
-        }
-        .card(padding: DS.Space.md)
-    }
-
     private var refineBox: some View {
         VStack(alignment: .leading, spacing: DS.Space.sm) {
             Text("Corriger l'analyse").font(DS.Font.headline)
@@ -242,13 +217,6 @@ struct MealEditorView: View {
         fieldsVersion += 1
     }
 
-    /// Takes CalorieK's totals into the fields (the food list stays as information).
-    private func useCalorieK(_ k: NutritionPrediction) {
-        calories = k.calories.rounded(); weight = k.weightGrams.rounded(); protein = k.proteinGrams.rounded()
-        carbs = k.carbsGrams.rounded(); fat = k.fatGrams.rounded()
-        fieldsVersion += 1
-    }
-
     private func apply(_ e: MealEstimate) {
         estimate = e
         items = e.items
@@ -273,8 +241,7 @@ struct MealEditorView: View {
         refining = true
         refineError = nil
         do {
-            var result = try await refine(correction, estimate)
-            if result.calorieKOpinion == nil { result.calorieKOpinion = estimate?.calorieKOpinion }
+            let result = try await refine(correction, estimate)
             apply(result)
             correction = ""
         } catch {
@@ -355,26 +322,17 @@ struct EstimateBanner: View {
     let edited: Bool
     let reset: () -> Void
 
-    private var isOnDevice: Bool {
-        if case .calorieK = estimate?.engine { return true }
-        if estimate == nil { return storedModel?.hasPrefix("CalorieK") ?? true }
-        return false
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.sm) {
             HStack(spacing: DS.Space.sm) {
-                Image(systemName: isOnDevice ? "iphone" : "sparkles")
-                Text(isOnDevice ? "Estimation hors ligne (CalorieK)" : "Estimation IA").font(DS.Font.headline)
+                Image(systemName: "sparkles")
+                Text("Estimation IA").font(DS.Font.headline)
                 Spacer()
                 if edited {
                     Text("Modifiée").font(DS.Font.caption)
                         .padding(.horizontal, DS.Space.sm).padding(.vertical, 2)
                         .background(DS.Colors.surface, in: Capsule())
                 }
-            }
-            if let reason = estimate?.fallbackReason {
-                Text(reason).font(DS.Font.footnote).foregroundStyle(DS.Colors.danger)
             }
             Text(detail).font(DS.Font.footnote).foregroundStyle(DS.Colors.textMuted)
             HStack {
@@ -389,11 +347,6 @@ struct EstimateBanner: View {
     }
 
     private var detail: String {
-        if isOnDevice {
-            var interval = 119
-            if case .calorieK(let p) = estimate?.engine { interval = Int(p.calorieInterval90.rounded()) }
-            return "Valeurs estimées à partir de la photo, sans reconnaître les aliments. Marge habituelle : ±\(interval) kcal. Corrigez si besoin."
-        }
         var text = "Aliments et portions estimés à partir de la photo, pas une mesure. Corrigez si besoin."
         if let c = estimate?.confidence { text += " Confiance : \(c.label)." }
         if let n = estimate?.notes { text += " \(n)" }

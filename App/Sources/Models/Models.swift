@@ -167,7 +167,7 @@ final class Meal {
     var estimatedFatGrams: Double?
     var modelVersion: String?
     var inferenceMilliseconds: Double?
-    /// Foods recognised by the vision model (JSON-encoded [FoodItem]); nil for CalorieK/manual.
+    /// Foods recognised by the vision model (JSON-encoded [FoodItem]); nil for manual entries.
     var estimateItemsData: Data?
 
     init(name: String, createdAt: Date = .now, photoData: Data? = nil,

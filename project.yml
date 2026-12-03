@@ -9,8 +9,6 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
-    # MLModel is loaded generically by CalorieKEngine; no generated class needed.
-    COREML_CODEGEN_LANGUAGE: None
 targets:
   Assiette:
     type: application
@@ -18,11 +16,6 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Resources
-      # Produced by ml/convert_caloriek.py (see docs/MODEL.md). Xcode compiles it to CalorieK.mlmodelc.
-      - path: App/Model/CalorieK.mlpackage
-        type: file
-        optional: true
-        buildPhase: sources
     info:
       path: App/Info.plist
       properties:

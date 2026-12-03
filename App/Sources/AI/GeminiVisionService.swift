@@ -72,7 +72,8 @@ actor GeminiVisionService {
             do {
                 let data = try await generate(jpeg: jpeg, model: model, deep: deep, correction: correction,
                                               previous: previous, key: key)
-                return try Self.parse(data, model: model, milliseconds: CalorieKEngine.ms(t0, DispatchTime.now()))
+                let ms = Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1_000_000
+                return try Self.parse(data, model: model, milliseconds: ms)
             } catch VisionError.quotaExhausted {
                 lastError = .quotaExhausted   // each model has its own free quota: try the next one
                 continue
@@ -318,7 +319,7 @@ actor GeminiVisionService {
                      proteinGrams: clean($0.protein_g), carbsGrams: clean($0.carbs_g), fatGrams: clean($0.fat_g))
         }
         let notes = payload.notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        return MealEstimate(engine: .vision(model: model.rawValue),
+        return MealEstimate(model: model.rawValue,
                             mealName: payload.meal_name.isEmpty ? nil : payload.meal_name,
                             items: items,
                             confidence: MealEstimate.Confidence(rawValue: payload.confidence.lowercased()),

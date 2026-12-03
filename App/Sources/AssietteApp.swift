@@ -6,10 +6,6 @@ struct AssietteApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .task(priority: .utility) {
-                    // Load (and compile for the Neural Engine) once at launch, off the main thread.
-                    await CalorieKService.shared.warmUp()
-                }
         }
         .modelContainer(for: [UserProfile.self, Meal.self, WeightEntry.self])
     }
