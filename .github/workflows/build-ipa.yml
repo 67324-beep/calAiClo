@@ -4,11 +4,16 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore:
-      - "android/**"
-      - ".github/workflows/build-apk.yml"
-      - "docs/**"
-      - "**.md"
+    # Only iOS changes start this build; Android changes start build-apk.yml instead.
+    paths:
+      - "App/**"
+      - "project.yml"
+      - ".github/workflows/build-ipa.yml"
+
+# A newer push cancels the build still running for an older one.
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
