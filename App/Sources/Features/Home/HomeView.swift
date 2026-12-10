@@ -78,6 +78,9 @@ struct HomeView: View {
             Task {
                 do {
                     if let data = try await item.loadTransferable(type: Data.self) {
+                        // Let the picker finish closing first: presenting the analysis cover during its
+                        // dismissal animation makes SwiftUI tear the cover down and rebuild it.
+                        try? await Task.sleep(for: .milliseconds(600))
                         logging = LoggingRequest(kind: .photo(.library(data)))
                     } else {
                         alertMessage = "Cette photo n'a pas pu être chargée."

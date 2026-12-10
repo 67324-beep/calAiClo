@@ -52,10 +52,14 @@ struct LogMealFlow: View {
                 }
             }
         }
-        .task {
+        .onAppear {
             guard !started else { return }
             started = true
-            await start()
+            // Unstructured task on purpose: SwiftUI cancels a `.task` whenever the cover is briefly
+            // torn down, which happens when it is presented while the photo picker is still closing.
+            // That cancelled the Gemini request (URLError.cancelled → "Pas de connexion : annulé")
+            // for every gallery photo, and `started` kept it from ever running again.
+            Task { await start() }
         }
     }
 
