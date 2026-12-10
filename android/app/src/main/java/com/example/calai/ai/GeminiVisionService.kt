@@ -119,7 +119,17 @@ object GeminiVisionService {
                 if (attempt < 3) continue
                 throw VisionException(VisionException.Kind.Offline, "Pas de connexion : délai dépassé.")
             } catch (e: IOException) {
-                throw VisionException(VisionException.Kind.Offline, "Pas de connexion : ${e.message ?: "réseau indisponible"}")
+                // The analysis starts the moment the app comes back from the photo picker or the camera
+                // app, while Android may still be restoring its network access: the first connection can
+                // be reset or aborted. Retry before telling the user there is no connection.
+                if (attempt < 3) {
+                    delay(attempt * 1_000L)
+                    continue
+                }
+                throw VisionException(
+                    VisionException.Kind.Offline,
+                    "Pas de connexion : ${e.message ?: e.javaClass.simpleName}",
+                )
             }
             if (code == 200) return text
 

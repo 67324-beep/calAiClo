@@ -56,6 +56,7 @@ import com.example.calai.ui.theme.Ds
 import com.example.calai.ui.theme.DsText
 import com.example.calai.ui.theme.Radius
 import com.example.calai.ui.theme.Space
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,6 +87,8 @@ fun LogMealScreen(request: LoggingRequest, repo: Repository, onClose: () -> Unit
         phase = Phase.Analyzing
         phase = try {
             Phase.Editing(GeminiVisionService.analyze(context, photo))
+        } catch (e: CancellationException) {
+            throw e // the screen is gone: a cancelled analysis is not a failure to show
         } catch (e: Exception) {
             Phase.Failed(e.message ?: "L'analyse a échoué.")
         }
