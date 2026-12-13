@@ -61,16 +61,22 @@ actor GeminiVisionService {
 
     // MARK: - Public
 
+    /// Analyses a meal from a photo (`jpeg`) or, without a photo, from what the user typed (`description`,
+    /// e.g. "une assiette de pâtes carbonara").
     /// - Parameter correction: optional free text from the user ("c'était 2 œufs, sans huile") together
     ///   with the previous estimate, to redo the analysis.
-    func analyze(jpeg: Data, correction: String? = nil, previous: MealEstimate? = nil) async throws -> MealEstimate {
+    func analyze(jpeg: Data? = nil, description: String? = nil, correction: String? = nil,
+                 previous: MealEstimate? = nil) async throws -> MealEstimate {
         guard let key = VisionSettings.apiKey, !key.isEmpty else { throw VisionError.noAPIKey }
+        let description = description?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard jpeg != nil || !(description ?? "").isEmpty else { throw VisionError.invalidImage }
         let deep = VisionSettings.deepAnalysis
         let t0 = DispatchTime.now()
         var lastError: VisionError = .quotaExhausted
         for model in VisionSettings.model.fallbackChain {
             do {
-                let data = try await generate(jpeg: jpeg, model: model, deep: deep, correction: correction,
+                let data = try await generate(jpeg: jpeg, description: description, model: model, deep: deep,
+                                              correction: correction,
                                               previous: previous, key: key)
                 let ms = Double(DispatchTime.now().uptimeNanoseconds - t0.uptimeNanoseconds) / 1_000_000
                 return try Self.parse(data, model: model, milliseconds: ms)
@@ -99,15 +105,15 @@ actor GeminiVisionService {
 
     // MARK: - HTTP
 
-    private func generate(jpeg: Data, model: VisionModel, deep: Bool, correction: String?,
+    private func generate(jpeg: Data?, description: String?, model: VisionModel, deep: Bool, correction: String?,
                           previous: MealEstimate?, key: String) async throws -> Data {
         do {
-            let body = try Self.requestBody(jpeg: jpeg, model: model, deep: deep, correction: correction,
+            let body = try Self.requestBody(jpeg: jpeg, description: description, model: model, deep: deep, correction: correction,
                                             previous: previous, schemaInConfig: !schemaFieldUnsupported)
             return try await send(body: body, model: model, key: key)
         } catch VisionError.http(400, let message) where !schemaFieldUnsupported && message.localizedCaseInsensitiveContains("schema") {
             schemaFieldUnsupported = true
-            let body = try Self.requestBody(jpeg: jpeg, model: model, deep: deep, correction: correction,
+            let body = try Self.requestBody(jpeg: jpeg, description: description, model: model, deep: deep, correction: correction,
                                             previous: previous, schemaInConfig: false)
             return try await send(body: body, model: model, key: key)
         }
@@ -174,10 +180,12 @@ actor GeminiVisionService {
     // MARK: - Request
 
     static let systemPrompt = """
-    Tu es nutritionniste, expert en estimation visuelle des portions. On te donne la photo d'un repas.
+    Tu es nutritionniste, expert en estimation des portions. On te donne la photo d'un repas, ou à défaut \
+    sa description écrite par l'utilisateur.
     1. Identifie chaque aliment et boisson visible, séparément, nommé précisément en français.
     2. Estime le poids de chacun en grammes avec les indices visuels (assiette plate ≈ 26 cm, assiette \
-    à dessert ≈ 20 cm, couverts, mains, contenants, épaisseur). Décris la portion en mots simples.
+    à dessert ≈ 20 cm, couverts, mains, contenants, épaisseur). Sans photo, prends les quantités indiquées \
+    dans la description, sinon une portion standard pour un adulte en France. Décris la portion en mots simples.
     3. Ajoute comme éléments séparés les calories cachées probables (huile, beurre, sauce, sucre).
     4. Calcule calories, protéines, glucides, lipides de chaque élément avec des valeurs de référence \
     (CIQUAL, USDA). Calories cohérentes avec les macros (4/4/9 kcal par g). Étiquette lisible : utilise-la.
@@ -217,9 +225,15 @@ actor GeminiVisionService {
         ]
     }()
 
-    static func requestBody(jpeg: Data, model: VisionModel, deep: Bool, correction: String?,
-                            previous: MealEstimate?, schemaInConfig: Bool) throws -> Data {
-        var text = "Analyse ce repas et renvoie uniquement le JSON demandé."
+    static func requestBody(jpeg: Data?, description: String? = nil, model: VisionModel, deep: Bool,
+                            correction: String?, previous: MealEstimate?, schemaInConfig: Bool) throws -> Data {
+        var text: String
+        if jpeg == nil, let description, !description.isEmpty {
+            text = "Pas de photo. Repas décrit par l'utilisateur : « \(description) ». "
+                + "Analyse ce repas et renvoie uniquement le JSON demandé."
+        } else {
+            text = "Analyse ce repas et renvoie uniquement le JSON demandé."
+        }
         if !schemaInConfig,
            let schemaJSON = try? JSONSerialization.data(withJSONObject: schema, options: [.sortedKeys]),
            let schemaText = String(data: schemaJSON, encoding: .utf8) {
@@ -242,15 +256,14 @@ actor GeminiVisionService {
         if schemaInConfig {
             generationConfig["responseJsonSchema"] = schema
         }
+        var parts: [[String: Any]] = []
+        if let jpeg {
+            parts.append(["inline_data": ["mime_type": "image/jpeg", "data": jpeg.base64EncodedString()]])
+        }
+        parts.append(["text": text])
         let body: [String: Any] = [
             "system_instruction": ["parts": [["text": systemPrompt]]],
-            "contents": [[
-                "role": "user",
-                "parts": [
-                    ["inline_data": ["mime_type": "image/jpeg", "data": jpeg.base64EncodedString()]],
-                    ["text": text],
-                ],
-            ]],
+            "contents": [["role": "user", "parts": parts]],
             "generationConfig": generationConfig,
         ]
         return try JSONSerialization.data(withJSONObject: body)

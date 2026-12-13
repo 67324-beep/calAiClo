@@ -65,22 +65,29 @@ object GeminiVisionService {
     private var schemaFieldUnsupported = false
 
     /**
+     * Analyses a meal from a photo ([jpeg]) or, without a photo, from what the user typed
+     * ([description], e.g. "une assiette de pâtes carbonara").
      * @param correction optional free text from the user ("c'était 2 œufs, sans huile"), sent with the
      *   previous estimate to redo the analysis.
      */
     suspend fun analyze(
         context: Context,
-        jpeg: ByteArray,
+        jpeg: ByteArray?,
         correction: String? = null,
         previous: MealEstimate? = null,
+        description: String? = null,
     ): MealEstimate = withContext(Dispatchers.IO) {
         val key = VisionSettings.apiKey(context)
             ?: throw VisionException(VisionException.Kind.NoKey, "Aucune clé Gemini enregistrée (Réglages → Analyse IA).")
+        val text = description?.trim().orEmpty()
+        if (jpeg == null && text.isEmpty()) {
+            throw VisionException(VisionException.Kind.InvalidImage, "Décrivez le repas à analyser.")
+        }
         val deep = VisionSettings.deepAnalysis(context)
         val start = System.currentTimeMillis()
         for (model in VisionSettings.model(context).fallbackChain) {
             try {
-                val body = generate(jpeg, model, deep, correction, previous, key)
+                val body = generate(jpeg, text, model, deep, correction, previous, key)
                 return@withContext parse(body, model, System.currentTimeMillis() - start)
             } catch (e: VisionException) {
                 if (e.kind != VisionException.Kind.Quota) throw e
@@ -96,16 +103,16 @@ object GeminiVisionService {
     // ---- HTTP
 
     private suspend fun generate(
-        jpeg: ByteArray, model: VisionModel, deep: Boolean, correction: String?, previous: MealEstimate?, key: String,
+        jpeg: ByteArray?, description: String, model: VisionModel, deep: Boolean, correction: String?, previous: MealEstimate?, key: String,
     ): String {
         try {
-            return send(requestBody(jpeg, model, deep, correction, previous, !schemaFieldUnsupported), model, key)
+            return send(requestBody(jpeg, description, model, deep, correction, previous, !schemaFieldUnsupported), model, key)
         } catch (e: VisionException) {
             val schemaRejected = e.kind == VisionException.Kind.Http && e.message?.contains("400") == true &&
                 e.message?.contains("schema", ignoreCase = true) == true
             if (!schemaRejected || schemaFieldUnsupported) throw e
             schemaFieldUnsupported = true
-            return send(requestBody(jpeg, model, deep, correction, previous, false), model, key)
+            return send(requestBody(jpeg, description, model, deep, correction, previous, false), model, key)
         }
     }
 
@@ -177,9 +184,9 @@ object GeminiVisionService {
     // ---- Request
 
     private val SYSTEM_PROMPT = """
-        Tu es nutritionniste, expert en estimation visuelle des portions. On te donne la photo d'un repas.
+        Tu es nutritionniste, expert en estimation des portions. On te donne la photo d'un repas, ou à défaut sa description écrite par l'utilisateur.
         1. Identifie chaque aliment et boisson visible, séparément, nommé précisément en français.
-        2. Estime le poids de chacun en grammes avec les indices visuels (assiette plate ≈ 26 cm, assiette à dessert ≈ 20 cm, couverts, mains, contenants, épaisseur). Décris la portion en mots simples.
+        2. Estime le poids de chacun en grammes avec les indices visuels (assiette plate ≈ 26 cm, assiette à dessert ≈ 20 cm, couverts, mains, contenants, épaisseur). Sans photo, prends les quantités indiquées dans la description, sinon une portion standard pour un adulte en France. Décris la portion en mots simples.
         3. Ajoute comme éléments séparés les calories cachées probables (huile, beurre, sauce, sucre).
         4. Calcule calories, protéines, glucides, lipides de chaque élément avec des valeurs de référence (CIQUAL, USDA). Calories cohérentes avec les macros (4/4/9 kcal par g). Étiquette lisible : utilise-la.
         5. Donne un nom court au repas.
@@ -222,9 +229,12 @@ object GeminiVisionService {
     }
 
     private fun requestBody(
-        jpeg: ByteArray, model: VisionModel, deep: Boolean, correction: String?, previous: MealEstimate?, schemaInConfig: Boolean,
+        jpeg: ByteArray?, description: String, model: VisionModel, deep: Boolean, correction: String?, previous: MealEstimate?, schemaInConfig: Boolean,
     ): String {
         val text = buildString {
+            if (jpeg == null && description.isNotEmpty()) {
+                append("Pas de photo. Repas décrit par l'utilisateur : « ").append(description).append(" ». ")
+            }
             append("Analyse ce repas et renvoie uniquement le JSON demandé.")
             if (!schemaInConfig) append("\nSchéma JSON à respecter exactement :\n").append(SCHEMA.toString())
             if (!correction.isNullOrBlank()) {
@@ -245,10 +255,12 @@ object GeminiVisionService {
                 addJsonObject {
                     put("role", "user")
                     putJsonArray("parts") {
-                        addJsonObject {
-                            putJsonObject("inline_data") {
-                                put("mime_type", "image/jpeg")
-                                put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP))
+                        if (jpeg != null) {
+                            addJsonObject {
+                                putJsonObject("inline_data") {
+                                    put("mime_type", "image/jpeg")
+                                    put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP))
+                                }
                             }
                         }
                         addJsonObject { put("text", text) }

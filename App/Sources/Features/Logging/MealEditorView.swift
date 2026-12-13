@@ -44,6 +44,11 @@ struct MealEditorView: View {
         return nil
     }
 
+    private var hasPhoto: Bool {
+        if case .new(_, let photo, _) = mode { return photo != nil }
+        return existing?.photoData != nil
+    }
+
     /// Reference values the "edited" badge and the reset button compare against.
     private var reference: [Double]? {
         if let e = estimate { return e.rawValues }
@@ -74,7 +79,8 @@ struct MealEditorView: View {
                     .submitLabel(.done)
 
                 if reference != nil {
-                    EstimateBanner(estimate: estimate, storedModel: existing?.modelVersion, edited: isEdited, reset: resetToEstimate)
+                    EstimateBanner(estimate: estimate, storedModel: existing?.modelVersion, fromPhoto: hasPhoto,
+                                   edited: isEdited, reset: resetToEstimate)
                 }
 
                 if !items.isEmpty { ingredientList }
@@ -319,6 +325,8 @@ struct MealEditorView: View {
 struct EstimateBanner: View {
     let estimate: MealEstimate?
     let storedModel: String?
+    /// false when the estimate came from a typed description ("Décrire").
+    var fromPhoto = true
     let edited: Bool
     let reset: () -> Void
 
@@ -347,7 +355,8 @@ struct EstimateBanner: View {
     }
 
     private var detail: String {
-        var text = "Aliments et portions estimés à partir de la photo, pas une mesure. Corrigez si besoin."
+        let source = fromPhoto ? "de la photo" : "de votre description"
+        var text = "Aliments et portions estimés à partir \(source), pas une mesure. Corrigez si besoin."
         if let c = estimate?.confidence { text += " Confiance : \(c.label)." }
         if let n = estimate?.notes { text += " \(n)" }
         return text

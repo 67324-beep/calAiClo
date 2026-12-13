@@ -1,7 +1,7 @@
 import Foundation
 import UIKit
 
-/// Photo → upright JPEG (≤ 1024 px) → Gemini vision analysis.
+/// Photo → upright JPEG (≤ 1024 px) → Gemini vision analysis, or a typed description → Gemini.
 /// "No food on the photo" and missing keys are errors: the app never invents numbers.
 enum MealAnalyzer {
     static func prepareJPEG(_ input: LoggingRequest.PhotoInput) -> Data? {
@@ -14,7 +14,10 @@ enum MealAnalyzer {
         }
     }
 
-    static func analyze(jpeg: Data, correction: String? = nil, previous: MealEstimate? = nil) async throws -> MealEstimate {
-        try await GeminiVisionService.shared.analyze(jpeg: jpeg, correction: correction, previous: previous)
+    /// From a photo (`jpeg`) or, without one, from the meal the user typed (`description`).
+    static func analyze(jpeg: Data? = nil, description: String? = nil, correction: String? = nil,
+                        previous: MealEstimate? = nil) async throws -> MealEstimate {
+        try await GeminiVisionService.shared.analyze(jpeg: jpeg, description: description,
+                                                     correction: correction, previous: previous)
     }
 }

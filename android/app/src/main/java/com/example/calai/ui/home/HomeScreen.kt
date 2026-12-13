@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Restaurant
@@ -87,8 +88,11 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** A meal to log: a photo (camera or gallery) or manual entry (photo = null), on a given timestamp. */
-data class LoggingRequest(val photo: Uri?, val timestamp: Long)
+/**
+ * A meal to log on a given timestamp: a photo (camera or gallery), a typed description for Gemini
+ * ([describe] = true, photo = null), or manual entry (photo = null).
+ */
+data class LoggingRequest(val photo: Uri?, val timestamp: Long, val describe: Boolean = false)
 
 private val french = Locale.FRENCH
 
@@ -188,6 +192,10 @@ fun HomeScreen(
                         showAddSheet = false
                         pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     }
+                    AddTile("Décrire", Icons.Filled.EditNote, Modifier.weight(1f)) {
+                        showAddSheet = false
+                        onLog(LoggingRequest(null, mealTimestamp(day), describe = true))
+                    }
                     AddTile("Saisie", Icons.Filled.Edit, Modifier.weight(1f)) {
                         showAddSheet = false
                         onLog(LoggingRequest(null, mealTimestamp(day)))
@@ -212,7 +220,7 @@ private fun AddTile(title: String, icon: ImageVector, modifier: Modifier, onClic
         verticalArrangement = Arrangement.spacedBy(Space.sm, Alignment.CenterVertically),
     ) {
         Icon(icon, null, tint = c.text, modifier = Modifier.size(28.dp))
-        Text(title, style = DsText.headline, color = c.text)
+        Text(title, style = DsText.headline, color = c.text, maxLines = 1, softWrap = false)
     }
 }
 

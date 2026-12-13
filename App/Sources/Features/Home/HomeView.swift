@@ -150,6 +150,8 @@ struct HomeView: View {
             }
         case .library:
             showLibrary = true
+        case .describe:
+            logging = LoggingRequest(kind: .describe)
         case .manual:
             logging = LoggingRequest(kind: .manual)
         }
@@ -334,7 +336,7 @@ struct EmptyMealsView: View {
 
 // MARK: - Add menu
 
-enum AddChoice { case camera, library, manual }
+enum AddChoice { case camera, library, describe, manual }
 
 struct AddMealMenu: View {
     let onChoose: (AddChoice) -> Void
@@ -345,6 +347,7 @@ struct AddMealMenu: View {
             HStack(spacing: DS.Space.md) {
                 tile("Scanner", "camera.fill", .camera)
                 tile("Galerie", "photo.on.rectangle", .library)
+                tile("Décrire", "text.bubble", .describe)
                 tile("Saisie", "square.and.pencil", .manual)
             }
         }
@@ -355,7 +358,7 @@ struct AddMealMenu: View {
         Button { onChoose(choice) } label: {
             VStack(spacing: DS.Space.sm) {
                 Image(systemName: icon).font(.title2)
-                Text(title).font(DS.Font.headline)
+                Text(title).font(DS.Font.headline).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, minHeight: 100)
             .foregroundStyle(DS.Colors.text)

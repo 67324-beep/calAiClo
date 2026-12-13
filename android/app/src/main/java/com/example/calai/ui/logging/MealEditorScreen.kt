@@ -76,7 +76,7 @@ import kotlin.math.roundToInt
 typealias Refine = suspend (String, MealEstimate?) -> MealEstimate
 
 sealed interface EditorMode {
-    /** A meal being logged: from a photo (estimate + jpeg) or typed by hand (all null). */
+    /** A meal being logged: from a photo (estimate + jpeg), a description (estimate only) or typed by hand (all null). */
     class New(val estimate: MealEstimate?, val jpeg: ByteArray?, val preview: Bitmap?, val timestamp: Long) : EditorMode
 
     /** An existing meal opened from the home list. */
@@ -149,7 +149,8 @@ fun MealEditorScreen(mode: EditorMode, repo: Repository, refine: Refine?, onDone
                 carbsGrams = parseNumber(carbs) ?: 0.0,
                 fatGrams = parseNumber(fat) ?: 0.0,
                 servings = servings,
-                fromPhoto = existing?.fromPhoto ?: ((mode as EditorMode.New).jpeg != null),
+                // "Estimated by Gemini", from a photo or from a description: shows the "estimé" badge.
+                fromPhoto = existing?.fromPhoto ?: ((mode as EditorMode.New).jpeg != null || initialEstimate != null),
                 estimatedCalories = existing?.estimatedCalories ?: estimate?.calories,
                 estimatedWeightGrams = existing?.estimatedWeightGrams ?: estimate?.weightGrams,
                 estimatedProteinGrams = existing?.estimatedProteinGrams ?: estimate?.proteinGrams,
