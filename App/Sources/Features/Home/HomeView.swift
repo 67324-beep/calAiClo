@@ -152,8 +152,6 @@ struct HomeView: View {
             showLibrary = true
         case .describe:
             logging = LoggingRequest(kind: .describe)
-        case .manual:
-            logging = LoggingRequest(kind: .manual)
         }
     }
 }
@@ -325,7 +323,7 @@ struct EmptyMealsView: View {
         VStack(spacing: DS.Space.sm) {
             Image(systemName: "camera.viewfinder").font(.largeTitle).foregroundStyle(DS.Colors.textMuted)
             Text("Aucun repas enregistré").font(DS.Font.headline)
-            Text("Touchez + pour photographier votre assiette ou saisir un repas.")
+            Text("Touchez + pour photographier votre assiette ou décrire un repas.")
                 .font(DS.Font.footnote).foregroundStyle(DS.Colors.textMuted).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -336,7 +334,7 @@ struct EmptyMealsView: View {
 
 // MARK: - Add menu
 
-enum AddChoice { case camera, library, describe, manual }
+enum AddChoice { case camera, library, describe }
 
 struct AddMealMenu: View {
     let onChoose: (AddChoice) -> Void
@@ -348,7 +346,6 @@ struct AddMealMenu: View {
                 tile("Scanner", "camera.fill", .camera)
                 tile("Galerie", "photo.on.rectangle", .library)
                 tile("Décrire", "text.bubble", .describe)
-                tile("Saisie", "square.and.pencil", .manual)
             }
         }
         .padding(DS.Space.xxl)
