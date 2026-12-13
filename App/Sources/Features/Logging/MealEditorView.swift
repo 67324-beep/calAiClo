@@ -32,6 +32,11 @@ struct MealEditorView: View {
     @State private var correction = ""
     @State private var refining = false
     @State private var refineError: String?
+    /// "Saisie": the meal typed for Gemini, and the one actually estimated (kept for corrections).
+    @State private var mealDescription = ""
+    @State private var describedText: String?
+    @State private var describing = false
+    @State private var describeError: String?
 
     init(mode: Mode, refine: Refine? = nil, onDone: @escaping () -> Void) {
         self.mode = mode
@@ -42,6 +47,21 @@ struct MealEditorView: View {
     private var existing: Meal? {
         if case .edit(let m) = mode { return m }
         return nil
+    }
+
+    /// Manual entry with nothing estimated yet: offer to estimate it from a description.
+    private var canDescribe: Bool {
+        if case .new(_, .none, _) = mode { return estimate == nil }
+        return false
+    }
+
+    /// Corrections re-run the photo analysis, or the description analysis for a meal estimated from text.
+    private var activeRefine: Refine? {
+        if let refine { return refine }
+        guard let described = describedText else { return nil }
+        return { correction, previous in
+            try await MealAnalyzer.analyze(description: described, correction: correction, previous: previous)
+        }
     }
 
     private var hasPhoto: Bool {
@@ -78,6 +98,8 @@ struct MealEditorView: View {
                     .font(DS.Font.title)
                     .submitLabel(.done)
 
+                if canDescribe { describeBox }
+
                 if reference != nil {
                     EstimateBanner(estimate: estimate, storedModel: existing?.modelVersion, fromPhoto: hasPhoto,
                                    edited: isEdited, reset: resetToEstimate)
@@ -85,7 +107,7 @@ struct MealEditorView: View {
 
                 if !items.isEmpty { ingredientList }
 
-                if refine != nil && estimate != nil { refineBox }
+                if activeRefine != nil && estimate != nil { refineBox }
 
                 VStack(spacing: DS.Space.md) {
                     NumberField(title: "Calories", unit: "kcal", icon: "flame.fill", tint: DS.Colors.text, value: $calories)
@@ -112,7 +134,7 @@ struct MealEditorView: View {
 
                 Button(existing == nil ? "Enregistrer" : "Mettre à jour", action: save)
                     .buttonStyle(.primary)
-                    .disabled(!isValid || refining)
+                    .disabled(!isValid || refining || describing)
                     .padding(.top, DS.Space.sm)
 
                 if existing != nil {
@@ -174,6 +196,30 @@ struct MealEditorView: View {
                 }
                 .padding(.vertical, DS.Space.sm)
                 if item.id != items.last?.id { Divider() }
+            }
+        }
+        .card(padding: DS.Space.md)
+    }
+
+    private var describeBox: some View {
+        VStack(alignment: .leading, spacing: DS.Space.sm) {
+            Label("Estimer avec Gemini", systemImage: "sparkles").font(DS.Font.headline)
+            Text("Décrivez le plat, et la quantité si vous la connaissez : Gemini remplit les calories et les macros.")
+                .font(DS.Font.footnote).foregroundStyle(DS.Colors.textMuted)
+            TextField("ex. « une assiette de pâtes carbonara et un verre de vin rouge »", text: $mealDescription, axis: .vertical)
+                .lineLimit(2...5)
+                .textFieldStyle(.roundedBorder)
+            HStack {
+                if let describeError {
+                    Text(describeError).font(DS.Font.caption).foregroundStyle(DS.Colors.danger)
+                }
+                Spacer()
+                Button {
+                    Task { await runDescribe() }
+                } label: {
+                    if describing { ProgressView() } else { Label("Estimer", systemImage: "sparkles") }
+                }
+                .disabled(describing || mealDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .card(padding: DS.Space.md)
@@ -242,8 +288,23 @@ struct MealEditorView: View {
         fieldsVersion += 1
     }
 
+    private func runDescribe() async {
+        let text = mealDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        describing = true
+        describeError = nil
+        do {
+            let result = try await MealAnalyzer.analyze(description: text)
+            describedText = text
+            apply(result)
+        } catch {
+            describeError = error.localizedDescription
+        }
+        describing = false
+    }
+
     private func runRefine() async {
-        guard let refine else { return }
+        guard let refine = activeRefine else { return }
         refining = true
         refineError = nil
         do {
